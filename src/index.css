@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #07080A;
+    --bg-surface: #0E1015;
+    --bg-elevated: #14171F;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --accent-gold: #E5A93C;
+    --accent-gold-bright: #F5B731;
+    --text-primary: #F4F5F7;
+    --text-muted: #98A0B0;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #07080A;
+    color: #F4F5F7;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Archivo', sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom subtle scrollbars for desktop panels */
+.kingdom-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.kingdom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.kingdom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.kingdom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(229, 169, 60, 0.5);
+}
+
+/* Hide scrollbars inside vertical snap feed */
+.snap-feed-container {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.snap-feed-container::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

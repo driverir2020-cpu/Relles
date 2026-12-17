@@ -1,0 +1,288 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidYoutubeId(id) {
+      return id is string && id.size() == 11 && id.matches('^[a-zA-Z0-9_\\-]{11}$');
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'driver.ir2020@gmail.com'
+      );
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['Esports', 'Clutches', 'Sniper', 'Updates', 'Comedy', 'Squads', 'Persian'];
+    }
+
+    function isValidVideoClip(data, videoId) {
+      return data.keys().hasAll([
+          'youtubeId', 'title', 'creatorName', 'creatorHandle', 'category',
+          'mapTag', 'description', 'thumbnailUrl', 'status', 'featured',
+          'trendingScore', 'likesCount', 'savesCount', 'commentsCount',
+          'viewsCount', 'submittedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'youtubeId', 'title', 'creatorName', 'creatorHandle', 'category',
+          'mapTag', 'description', 'thumbnailUrl', 'status', 'featured',
+          'trendingScore', 'likesCount', 'savesCount', 'commentsCount',
+          'viewsCount', 'submittedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidYoutubeId(data.youtubeId)
+        && data.youtubeId == videoId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.creatorHandle is string && data.creatorHandle.size() >= 1 && data.creatorHandle.size() <= 60
+        && isValidCategory(data.category)
+        && data.mapTag is string && data.mapTag.size() >= 1 && data.mapTag.size() <= 40
+        && data.description is string && data.description.size() <= 500
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 10 && data.thumbnailUrl.size() <= 300
+        && data.thumbnailUrl.matches('^https://i\\.ytimg\\.com/.*')
+        && data.status in ['published', 'hidden']
+        && data.featured is bool
+        && (data.trendingScore is int || data.trendingScore is float) && data.trendingScore >= 0
+        && data.likesCount is int && data.likesCount >= 0
+        && data.savesCount is int && data.savesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.viewsCount is int && data.viewsCount >= 0
+        && isValidId(data.submittedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVideoLike(data, videoId, userId) {
+      return data.keys().hasAll(['userId', 'videoId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'videoId', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && isValidYoutubeId(data.videoId)
+        && data.videoId == videoId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVideoComment(data, videoId) {
+      return data.keys().hasAll(['videoId', 'authorUid', 'authorName', 'body', 'status', 'createdAt'])
+        && data.keys().hasOnly(['videoId', 'authorUid', 'authorName', 'body', 'status', 'createdAt'])
+        && isValidYoutubeId(data.videoId)
+        && data.videoId == videoId
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 300
+        && data.status in ['visible', 'removed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserBookmark(data, userId, videoId) {
+      return data.keys().hasAll(['userId', 'videoId', 'title', 'creatorName', 'category', 'thumbnailUrl', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'videoId', 'title', 'creatorName', 'category', 'thumbnailUrl', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && isValidYoutubeId(data.videoId)
+        && data.videoId == videoId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && isValidCategory(data.category)
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 10 && data.thumbnailUrl.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Master video metadata catalog (keyed by 11-char YouTube ID to enforce duplicate prevention)
+    match /videos/{videoId} {
+      allow get: if isValidYoutubeId(videoId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+
+      allow create: if isEmailVerified()
+        && isValidYoutubeId(videoId)
+        && isValidVideoClip(incoming(), videoId)
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().status == 'published'
+        && (incoming().featured == false || isAdmin())
+        && incoming().likesCount == 0
+        && incoming().savesCount == 0
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidYoutubeId(videoId)
+        && isValidVideoClip(incoming(), videoId)
+        && incoming().youtubeId == existing().youtubeId
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status == 'published' && (
+              (
+                existing().submittedByUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'mapTag', 'description', 'updatedAt'])
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'trendingScore', 'updatedAt'])
+                && (
+                  (
+                    incoming().likesCount == existing().likesCount + 1
+                    && !exists(/databases/$(database)/documents/videos/$(videoId)/likes/$(request.auth.uid))
+                    && existsAfter(/databases/$(database)/documents/videos/$(videoId)/likes/$(request.auth.uid))
+                  )
+                  || (
+                    existing().likesCount > 0
+                    && incoming().likesCount == existing().likesCount - 1
+                    && exists(/databases/$(database)/documents/videos/$(videoId)/likes/$(request.auth.uid))
+                    && !existsAfter(/databases/$(database)/documents/videos/$(videoId)/likes/$(request.auth.uid))
+                  )
+                )
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'trendingScore', 'updatedAt'])
+                && (
+                  (
+                    incoming().savesCount == existing().savesCount + 1
+                    && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/bookmarks/$(videoId))
+                    && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/bookmarks/$(videoId))
+                  )
+                  || (
+                    existing().savesCount > 0
+                    && incoming().savesCount == existing().savesCount - 1
+                    && exists(/databases/$(database)/documents/users/$(request.auth.uid)/bookmarks/$(videoId))
+                    && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/bookmarks/$(videoId))
+                  )
+                )
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'trendingScore', 'updatedAt'])
+                && incoming().commentsCount == existing().commentsCount + 1
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidYoutubeId(videoId)
+        && (isAdmin() || (isEmailVerified() && existing().submittedByUid == request.auth.uid));
+
+      // Per-user like documents under video
+      match /likes/{userId} {
+        allow get: if isValidYoutubeId(videoId) && isValidId(userId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isEmailVerified()
+          && isValidYoutubeId(videoId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && exists(/databases/$(database)/documents/videos/$(videoId))
+          && isValidVideoLike(incoming(), videoId, userId)
+          && incoming().createdAt == request.time;
+
+        allow delete: if isEmailVerified()
+          && isValidYoutubeId(videoId)
+          && isValidId(userId)
+          && userId == request.auth.uid;
+      }
+
+      // Comments under video
+      match /comments/{commentId} {
+        allow get: if isValidYoutubeId(videoId) && isValidId(commentId) && (existing().status == 'visible' || isAdmin());
+        allow list: if existing().status == 'visible' || isAdmin();
+
+        allow create: if isEmailVerified()
+          && isValidYoutubeId(videoId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/videos/$(videoId))
+          && isValidVideoComment(incoming(), videoId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().status == 'visible'
+          && incoming().createdAt == request.time;
+
+        allow delete: if isEmailVerified()
+          && isValidYoutubeId(videoId)
+          && isValidId(commentId)
+          && (existing().authorUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // Owner-scoped non-PII user profile & private bookmarks
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      match /bookmarks/{videoId} {
+        allow get: if isValidId(userId) && isValidYoutubeId(videoId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidYoutubeId(videoId)
+          && isOwner(userId)
+          && isValidUserBookmark(incoming(), userId, videoId)
+          && incoming().createdAt == request.time;
+
+        allow delete: if isEmailVerified()
+          && isValidId(userId)
+          && isValidYoutubeId(videoId)
+          && isOwner(userId);
+      }
+    }
+
+    // Admin registry (read-only by owner, managed via console/server)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

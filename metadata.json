@@ -1,0 +1,6 @@
+{
+  "name": "Kingdom PUBG",
+  "description": "Kingdom PUBG is a vertical PUBG Mobile Shorts platform powered by the official YouTube IFrame Player API, featuring curated esports highlights, sniper clutches, and community clips.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
